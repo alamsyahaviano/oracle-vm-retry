@@ -21,8 +21,14 @@ SIZES = [(2, 12), (1, 6)]
 RETRY_SECONDS = 90
 RATE_LIMIT_EXTRA_SECONDS = 60
 SSH_PUB = os.path.expanduser("~/.ssh/oracle_glitchtip.pub")
-# ONCE=1 (GitHub Actions): make a single attempt per run instead of looping.
-ONCE = os.environ.get("ONCE") == "1"
+# RUN_MINUTES (GitHub Actions): stop retrying after this long so the job ends before
+# GitHub's 6 hour limit; the workflow then starts the next run. Unset = run forever.
+RUN_MINUTES = float(os.environ.get("RUN_MINUTES", "0"))
+DEADLINE = time.time() + RUN_MINUTES * 60 if RUN_MINUTES else None
+
+
+def out_of_time():
+    return DEADLINE is not None and time.time() > DEADLINE
 # Runs once on first boot and installs GlitchTip (see cloud-init.sh).
 CLOUD_INIT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cloud-init.sh")
 
@@ -125,7 +131,7 @@ def main():
         try:
             return run()
         except Exception as e:
-            if ONCE:
+            if out_of_time():
                 log(f"Error ({type(e).__name__}): {str(e)[:120]}")
                 return
             log(f"Error ({type(e).__name__}): {str(e)[:120]}. Retrying in 60s")
@@ -165,7 +171,8 @@ def run():
                     if e.status == 429:
                         time.sleep(RATE_LIMIT_EXTRA_SECONDS)
             if not inst:
-                if ONCE:
+                if out_of_time():
+                    log("Time is up for this run; the next run takes over")
                     return
                 time.sleep(RETRY_SECONDS)
                 continue

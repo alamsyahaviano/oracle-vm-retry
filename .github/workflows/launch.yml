@@ -1,8 +1,13 @@
 name: Launch Oracle VM
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    # Backup only. Each run loops for 5 hours, then starts the next run itself.
+    - cron: "17 * * * *"
   workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How long this run keeps retrying"
+        default: "300"
 
 concurrency:
   group: launch
@@ -16,7 +21,7 @@ permissions:
 jobs:
   launch:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -44,8 +49,8 @@ jobs:
           key_file=~/.oci/oci_api_key.pem
           CFG
           chmod 600 ~/.oci/config
-      - name: One launch attempt
-        run: ONCE=1 python -u retry_launch.py
+      - name: Retry launch every 90s for 5 hours
+        run: RUN_MINUTES=${{ inputs.minutes || '300' }} python -u retry_launch.py
       - name: Open an issue and stop the schedule once the VM exists
         if: hashFiles('notify.txt') != ''
         env:
@@ -56,3 +61,8 @@ jobs:
           SSH: ssh -i ~/.ssh/oracle_glitchtip ubuntu@<IP above>
           Setup log on the VM: sudo tail -50 /var/log/glitchtip-setup.log"
           gh workflow disable launch.yml
+      - name: No VM yet, start the next run
+        if: always() && hashFiles('notify.txt') == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run launch.yml --ref main
